@@ -1,0 +1,28 @@
+[package]
+name = "copilot-native"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "copilot_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", features = ["serde"] }
+napi-derive = "2"
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
+xcap = "0.10"
+enigo = "0.3"
+png = "0.17"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Ole",
+  "Win32_System_Com",
+  "Win32_System_SystemServices",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,0 +1,28 @@
+{
+  "name": "@copilot/native",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./index.node",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.node"
+    }
+  },
+  "scripts": {
+    "build": "napi build --platform --release && node scripts/copy-node.js",
+    "build:debug": "napi build",
+    "dev": "napi build --platform",
+    "test": "echo \"no native tests yet\" && exit 0"
+  },
+  "napi": {
+    "name": "copilot_native",
+    "triples": {
+      "defaults": true
+    }
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^2.18.0"
+  }
+}

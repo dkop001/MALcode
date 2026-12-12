@@ -1,0 +1,25 @@
+{
+  "name": "@copilot/monorepo",
+  "private": true,
+  "description": "Multi-agent desktop copilot with screen understanding, markup, and hybrid models",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "desktop:dev": "turbo run dev --filter=@copilot/desktop",
+    "desktop:build": "turbo run build --filter=@copilot/desktop"
+  },
+  "devDependencies": {
+    "turbo": "^2.1.3",
+    "typescript": "^5.5.0"
+  },
+  "packageManager": "pnpm@9.12.0",
+  "engines": {
+    "node": ">=20"
+  }
+}
