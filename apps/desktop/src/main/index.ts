@@ -225,6 +225,8 @@ log.info('Copilot desktop starting', { isDev });
 let mainWindow: BrowserWindow | null = null;
 let botWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
+let mainWindowRestoreCount = 0;
+const MAX_MAIN_WINDOW_RESTORES = 3;
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
@@ -248,9 +250,18 @@ function createMainWindow() {
   });
   mainWindow.webContents.on('crashed', () => {
     log.error('Main window renderer crashed');
+    if (mainWindowRestoreCount < MAX_MAIN_WINDOW_RESTORES) {
+      mainWindowRestoreCount++;
+      log.info(`Recreating main window (attempt ${mainWindowRestoreCount})`);
+      setTimeout(() => createMainWindow(), 1000);
+    }
   });
   mainWindow.webContents.on('did-fail-load', () => {
-    log.error('Main window failed to load');
+    log.error('Main window failed to load, reloading');
+    mainWindow?.reload();
+  });
+  mainWindow.webContents.on('unresponsive', () => {
+    log.warn('Main window renderer unresponsive');
   });
 }
 
@@ -885,6 +896,11 @@ function registerIpc() {
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async () => {
     void checkForUpdates();
     return null;
+  });
+
+  // Renderer crash reporting
+  ipcMain.on('renderer:error', (_event, err) => {
+    log.error(`Renderer error: ${err.message} at ${err.filename}:${err.lineno}:${err.colno}`);
   });
 }
 

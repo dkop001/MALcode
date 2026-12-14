@@ -127,6 +127,36 @@ const copilotApi = {
 
 contextBridge.exposeInMainWorld('copilotApi', copilotApi);
 
+// ---------------------------------------------------------------------------
+// Renderer crash reporting — forward uncaught errors to main process
+// ---------------------------------------------------------------------------
+
+window.addEventListener('error', (event) => {
+  try {
+    ipcRenderer.send('renderer:error', {
+      message: event.message,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    });
+  } catch {
+    // best effort
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  try {
+    ipcRenderer.send('renderer:error', {
+      message: event.reason?.message ?? String(event.reason),
+      filename: 'unknown',
+      lineno: 0,
+      colno: 0,
+    });
+  } catch {
+    // best effort
+  }
+});
+
 declare global {
   interface Window {
     copilotApi: typeof copilotApi;
