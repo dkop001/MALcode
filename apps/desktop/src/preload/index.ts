@@ -110,6 +110,17 @@ const copilotApi = {
     invokeTyped(IPC_CHANNELS.CLOUD_KEY_REMOVE, { provider }),
   listCloudKeys: () => invokeTyped(IPC_CHANNELS.CLOUD_KEYS_LIST, undefined),
 
+  // Realtime voice config (M7)
+  getRealtimeConfig: (provider: 'openai' | 'gemini') =>
+    invokeTyped(IPC_CHANNELS.REALTIME_CONFIG_GET, { provider }),
+  setRealtimeConfig: (provider: 'openai' | 'gemini', apiKey: string) =>
+    invokeTyped(IPC_CHANNELS.REALTIME_CONFIG_SET, { provider, apiKey }),
+
+  // Auto-update (M7)
+  checkForUpdates: () => invokeTyped(IPC_CHANNELS.UPDATE_CHECK, undefined),
+  onUpdate: (cb: (payload: { available: boolean; version?: string }) => void) =>
+    onTyped(IPC_CHANNELS.UPDATE_CHECK, cb),
+
   // Panic
   panicKill: () => invokeTyped(IPC_CHANNELS.PANIC_KILL, undefined),
 };

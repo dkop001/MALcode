@@ -54,6 +54,10 @@ export const IPC_CHANNELS = {
   VOICE_STT: 'voice:stt',
   VOICE_STATUS: 'voice:status',
 
+  // Realtime voice (M7)
+  REALTIME_CONFIG_GET: 'realtime:config:get',
+  REALTIME_CONFIG_SET: 'realtime:config:set',
+
   // Approvals (human-in-the-loop)
   APPROVAL_REQUEST: 'approval:request',
   APPROVAL_RESOLVE: 'approval:resolve',
@@ -74,6 +78,9 @@ export const IPC_CHANNELS = {
 
   // Panic / kill
   PANIC_KILL: 'panic:kill',
+
+  // Auto-update (M7)
+  UPDATE_CHECK: 'update:check',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -155,6 +162,15 @@ export interface IpcInvokeMap {
     result: { sttReady: boolean; sttLoading: boolean; ttsAvailable: boolean };
   };
 
+  [IPC_CHANNELS.REALTIME_CONFIG_GET]: {
+    args: { provider: 'openai' | 'gemini' };
+    result: { apiKey: string | null };
+  };
+  [IPC_CHANNELS.REALTIME_CONFIG_SET]: {
+    args: { provider: 'openai' | 'gemini'; apiKey: string };
+    result: void;
+  };
+
   [IPC_CHANNELS.APPROVAL_RESOLVE]: {
     args: { id: string; approved: boolean };
     result: void;
@@ -194,10 +210,12 @@ export interface IpcInvokeMap {
   };
 
   [IPC_CHANNELS.PANIC_KILL]: { args: void; result: { stopped: boolean } };
+  [IPC_CHANNELS.UPDATE_CHECK]: { args: void; result: { updateAvailable: boolean; version?: string; releaseNotes?: string } | null };
 }
 
 export interface IpcEventMap {
   [IPC_CHANNELS.CHAT_STREAM]: ChatChunk;
   [IPC_CHANNELS.VOICE_STATE]: VoiceState;
   [IPC_CHANNELS.APPROVAL_REQUEST]: ApprovalRequest;
+  [IPC_CHANNELS.UPDATE_CHECK]: { available: boolean; version?: string };
 }

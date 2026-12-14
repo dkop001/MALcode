@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, globalShortcut, Tray, nativeImage, ipcMain, screen } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import * as path from 'path';
 import * as url from 'url';
 import log from 'electron-log';
@@ -375,6 +376,55 @@ function panicKill() {
   overlayWindow?.close();
   mainWindow?.webContents.send(IPC_CHANNELS.PANIC_KILL, { stopped: true });
 }
+
+// ---------------------------------------------------------------------------
+// Auto-update (M7)
+// ---------------------------------------------------------------------------
+
+async function checkForUpdates() {
+  if (process.env.NODE_ENV === 'development') {
+    log.info('Skipping update check in dev mode');
+    return;
+  }
+  try {
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: 'dkop001',
+      repo: 'MALcode',
+    });
+    autoUpdater.checkForUpdatesAndNotify();
+  } catch (err) {
+    log.warn('Update check failed:', err);
+  }
+}
+
+autoUpdater.on('update-available', (_info) => {
+  log.info('Update available');
+  mainWindow?.webContents.send(IPC_CHANNELS.UPDATE_CHECK, {
+    available: true,
+    version: _info.version,
+  });
+});
+
+autoUpdater.on('update-not-available', (_info) => {
+  log.info('No update available');
+  mainWindow?.webContents.send(IPC_CHANNELS.UPDATE_CHECK, {
+    available: false,
+  });
+});
+
+autoUpdater.on('download-progress', (_progress) => {
+  log.info(`Download progress: ${_progress.percent.toFixed(1)}%`);
+});
+
+autoUpdater.on('update-downloaded', (_info) => {
+  log.info('Update downloaded');
+  mainWindow?.webContents.send(IPC_CHANNELS.UPDATE_CHECK, {
+    available: true,
+    version: _info.version,
+    releaseNotes: _info.releaseNotes,
+  });
+});
 
 // ---------------------------------------------------------------------------
 // IPC handlers (typed allowlist)
@@ -806,10 +856,26 @@ function registerIpc() {
     return results;
   });
 
+  // Realtime voice API keys (M7)
+  ipcMain.handle(IPC_CHANNELS.REALTIME_CONFIG_GET, async (_event, args) => {
+    const key = await getCloudKey(args.provider);
+    return { key };
+  });
+  ipcMain.handle(IPC_CHANNELS.REALTIME_CONFIG_SET, async (_event, args) => {
+    await setCloudKey(args.provider, args.apiKey);
+    return undefined;
+  });
+
   // Panic
   ipcMain.handle(IPC_CHANNELS.PANIC_KILL, async () => {
     panicKill();
     return { stopped: true };
+  });
+
+  // Auto-update
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async () => {
+    void checkForUpdates();
+    return null;
   });
 }
 
@@ -826,6 +892,7 @@ app.whenReady().then(() => {
   void initScreenAnalyst(currentSettings);
   void initModelGateway(currentSettings);
   void initCopilotGraph(currentSettings);
+  void checkForUpdates();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();

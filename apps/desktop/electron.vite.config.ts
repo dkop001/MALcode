@@ -46,6 +46,7 @@ export default defineConfig({
         '@': join(__dirname, './src/renderer'),
         '@renderer': join(__dirname, './src/renderer'),
         '@shared': join(__dirname, '../../packages/shared/src'),
+        '@realtime': join(__dirname, './src/renderer/realtime-voice.ts'),
       },
     },
   },
