@@ -83,6 +83,9 @@ const copilotApi = {
   startListening: () => invokeTyped(IPC_CHANNELS.VOICE_START, undefined),
   stopListening: () => invokeTyped(IPC_CHANNELS.VOICE_STOP, undefined),
   onVoiceState: (cb: (s: VoiceState) => void) => onTyped(IPC_CHANNELS.VOICE_STATE, cb),
+  voiceStt: (audioBase64: string, mimeType?: string) =>
+    invokeTyped(IPC_CHANNELS.VOICE_STT, { audioBase64, mimeType }),
+  voiceStatus: () => invokeTyped(IPC_CHANNELS.VOICE_STATUS, undefined),
 
   // Approvals
   resolveApproval: (id: string, approved: boolean) =>

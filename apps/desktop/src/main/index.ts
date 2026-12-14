@@ -28,6 +28,7 @@ import { loadSettings, saveSettings } from './settings';
 import { haltAgents, isHalted, requestApproval, resolveApproval as resolveApprovalFn } from './approvals';
 import { getDB } from './db';
 import { requiresApproval, toolRisk, screenDerived } from '@copilot/agent';
+import { sendVoiceState, getIsListening, setVoiceListening, whisperReady, whisperLoading, transcribeAudio } from './voice';
 
 const MOD = process.platform === 'darwin' ? 'Command' : 'Control';
 const DEFAULT_HOTKEYS = {
@@ -609,12 +610,50 @@ function registerIpc() {
     return undefined;
   });
 
-  // Voice (placeholder)
-  ipcMain.on(IPC_CHANNELS.VOICE_START, async () => {
-    log.info('voice start (stub)');
+  // Voice (M5 — whisper.cpp STT + kokoro-js TTS)
+  ipcMain.handle(IPC_CHANNELS.VOICE_START, async () => {
+    if (isHalted()) {
+      log.warn('Voice start blocked: agents halted');
+      return { error: 'Agents halted by panic kill' };
+    }
+    if (getIsListening()) return { ok: true };
+    setVoiceListening(true);
+    sendVoiceState({ listening: true });
+    log.info('Voice listening started');
+    return { ok: true };
   });
-  ipcMain.on(IPC_CHANNELS.VOICE_STOP, async () => {
-    log.info('voice stop (stub)');
+  ipcMain.handle(IPC_CHANNELS.VOICE_STOP, async () => {
+    if (!getIsListening()) return { ok: true };
+    setVoiceListening(false);
+    sendVoiceState({ listening: false });
+    log.info('Voice listening stopped');
+    return { ok: true };
+  });
+  ipcMain.handle(IPC_CHANNELS.VOICE_STT, async (_event, args) => {
+    if (isHalted()) {
+      return { error: 'Agents halted by panic kill' };
+    }
+    try {
+      const { audioBase64, mimeType = 'audio/webm' } = args as {
+        audioBase64: string;
+        mimeType?: string;
+      };
+      const buffer = Buffer.from(audioBase64, 'base64');
+      const blob = new Blob([buffer], { type: mimeType });
+      const text = await transcribeAudio(blob);
+      log.info('STT result:', text);
+      return { text };
+    } catch (err) {
+      log.error('STT failed:', err);
+      return { error: (err as Error).message };
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.VOICE_STATUS, async () => {
+    return {
+      sttReady: whisperReady,
+      sttLoading: whisperLoading,
+      ttsAvailable: true,
+    };
   });
 
   // Approvals

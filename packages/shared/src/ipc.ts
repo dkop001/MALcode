@@ -51,6 +51,8 @@ export const IPC_CHANNELS = {
   VOICE_START: 'voice:start',
   VOICE_STOP: 'voice:stop',
   VOICE_STATE: 'voice:state',
+  VOICE_STT: 'voice:stt',
+  VOICE_STATUS: 'voice:status',
 
   // Approvals (human-in-the-loop)
   APPROVAL_REQUEST: 'approval:request',
@@ -144,6 +146,14 @@ export interface IpcInvokeMap {
 
   [IPC_CHANNELS.VOICE_START]: { args: void; result: void };
   [IPC_CHANNELS.VOICE_STOP]: { args: void; result: void };
+  [IPC_CHANNELS.VOICE_STT]: {
+    args: { audioBase64: string; mimeType?: string };
+    result: { text?: string; error?: string };
+  };
+  [IPC_CHANNELS.VOICE_STATUS]: {
+    args: void;
+    result: { sttReady: boolean; sttLoading: boolean; ttsAvailable: boolean };
+  };
 
   [IPC_CHANNELS.APPROVAL_RESOLVE]: {
     args: { id: string; approved: boolean };

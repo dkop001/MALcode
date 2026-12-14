@@ -2,15 +2,40 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { api } from '@/lib/api';
 import { ApprovalDialog } from './ApprovalDialog';
+import type { VoiceState } from '@copilot/shared';
 
 export function ChatPanel() {
-  const { messages, isTyping, streamId, setMessages, addMessage, setStreamId, setTyping, pendingApproval, resolveApproval, clearChat, voiceState, setListening, setView } = useAppStore();
+  const {
+    messages,
+    isTyping,
+    streamId,
+    setMessages,
+    addMessage,
+    setStreamId,
+    setTyping,
+    pendingApproval,
+    resolveApproval,
+    clearChat,
+    voiceState,
+    setListening,
+    setView,
+    setVoiceState,
+  } = useAppStore();
   const [input, setInput] = useState('');
   const [attachedScreen, setAttachedScreen] = useState(false);
   const [streamingModel, setStreamingModel] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [transcript, setTranscript] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeStreamId = useRef<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+  const kokoroRef = useRef<any>(null);
+  const kokoroLoadedRef = useRef<boolean>(false);
+  const kokoroLoadingRef = useRef<boolean>(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -18,18 +43,16 @@ export function ChatPanel() {
 
   // Subscribe to stream deltas from main process
   useEffect(() => {
-    const unsubscribe = api.onChatChunk((chunk) => {
+    const unsubscribe = api.onChatChunk((chunk: any) => {
       if (chunk.streamId !== activeStreamId.current) return;
 
-      setMessages((prev) => {
+      setMessages((prev: any[]) => {
         const last = prev[prev.length - 1];
         if (chunk.type === 'text-delta' && chunk.text) {
           if (last && last.role === 'assistant' && last.streamId === chunk.streamId) {
-            // Append delta to existing assistant message
             const updated = { ...last, content: (last.content ?? '') + chunk.text };
             return [...prev.slice(0, -1), updated];
           }
-          // Create new assistant message
           return [
             ...prev,
             { id: `a_${Date.now()}`, role: 'assistant' as const, content: chunk.text, ts: Date.now(), streamId: chunk.streamId },
@@ -39,6 +62,11 @@ export function ChatPanel() {
           setTyping(false);
           activeStreamId.current = null;
           setStreamingModel(null);
+          // Trigger TTS for the completed message
+          const fullText = prev[prev.length - 1]?.content ?? '';
+          if (fullText) {
+            speak(fullText);
+          }
           return prev;
         }
         if (chunk.type === 'error') {
@@ -51,7 +79,144 @@ export function ChatPanel() {
       });
     });
     return unsubscribe;
+  }, [setTyping, setStreamingModel, setMessages]);
+
+  // Subscribe to voice state from main
+  useEffect(() => {
+    const unsub = api.onVoiceState((state: VoiceState) => {
+      setVoiceState(state);
+      setListening(state.listening);
+      setIsRecording(state.listening);
+      if (state.transcript) setTranscript(state.transcript);
+    });
+    return unsub;
   }, []);
+
+  // Initialize kokoro-js TTS (lazy)
+  const initKokoro = async () => {
+    if (kokoroLoadedRef.current || kokoroLoadingRef.current) return;
+    kokoroLoadingRef.current = true;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const KokoroMod = require('kokoro-js');
+      const Kokoro = KokoroMod.default || KokoroMod;
+      const kokoro = new Kokoro();
+      await kokoro.loadVoice('bf_alphonse');
+      kokoroRef.current = kokoro;
+      kokoroLoadedRef.current = true;
+    } catch (err) {
+      console.warn('Kokoro TTS not available:', err);
+    } finally {
+      kokoroLoadingRef.current = false;
+    }
+  };
+
+  const speak = async (text: string) => {
+    await initKokoro();
+    const kokoro = kokoroRef.current;
+    if (!kokoro) return;
+    try {
+      setVoiceState({ speaking: true });
+      const audio: any = await kokoro.generate(text);
+      const audioCtx =
+        audioCtxRef.current ||
+        (audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)());
+      const bufferSource = audioCtx.createBufferSource();
+      bufferSource.buffer = audio;
+      bufferSource.connect(audioCtx.destination);
+      bufferSource.onended = () => {
+        setVoiceState({ speaking: false });
+      };
+      bufferSource.start(0);
+    } catch (err) {
+      console.error('TTS failed:', err);
+      setVoiceState({ speaking: false });
+    }
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e: BlobEvent) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const arrayBuffer = await audioBlob.arrayBuffer();
+        const base64 = Buffer.from(arrayBuffer).toString('base64');
+
+        setIsRecording(false);
+        setVoiceState({ listening: false, transcript: 'Transcribing…' });
+
+        try {
+          const res = await api.voiceStt(base64, 'audio/webm');
+          if (res.error) {
+            setVoiceState({ listening: false, error: res.error });
+            setTranscript('');
+          } else if (res.text) {
+            setTranscript(res.text);
+            setVoiceState({ listening: false, transcript: res.text });
+            // Auto-send as chat message
+            const userMsg = { id: `u_${Date.now()}`, role: 'user' as const, content: res.text, ts: Date.now() };
+            addMessage(userMsg);
+            const newStreamId = `s_${Date.now()}`;
+            setStreamId(newStreamId);
+            setTyping(true);
+            try {
+              const chatRes = await api.sendMessage(res.text);
+              if (chatRes.error) {
+                addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: chatRes.error, ts: Date.now() });
+                setTyping(false);
+              } else {
+                activeStreamId.current = newStreamId;
+                addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: newStreamId });
+              }
+            } catch (err) {
+              addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: `Error: ${(err as Error).message}`, ts: Date.now() });
+              setTyping(false);
+            }
+          }
+        } catch (err) {
+          setVoiceState({ listening: false, error: (err as Error).message });
+          setTranscript('');
+        }
+      };
+
+      recorder.start(200);
+      setIsRecording(true);
+      setVoiceState({ listening: true, transcript: '' });
+    } catch (err) {
+      console.error('Failed to start recording:', err);
+      setVoiceState({ listening: false, error: (err as Error).message });
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecording(false);
+  };
+
+  const toggleVoice = async () => {
+    if (isRecording) {
+      stopRecording();
+      await api.stopListening();
+      setListening(false);
+    } else {
+      await startRecording();
+      await api.startListening();
+      setListening(true);
+    }
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,8 +225,8 @@ export function ChatPanel() {
     const userMsg = { id: `u_${Date.now()}`, role: 'user' as const, content: text, ts: Date.now() };
     addMessage(userMsg);
     setInput('');
-    const streamId = `s_${Date.now()}`;
-    setStreamId(streamId);
+    const newStreamId = `s_${Date.now()}`;
+    setStreamId(newStreamId);
     setTyping(true);
 
     try {
@@ -70,10 +235,9 @@ export function ChatPanel() {
         addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: res.error, ts: Date.now() });
         setTyping(false);
       } else {
-        // Start streaming: create empty assistant message, deltas arrive via onChatChunk
-        activeStreamId.current = res.streamId;
+        activeStreamId.current = newStreamId;
         setStreamingModel(res.model ? `${res.model.kind}:${res.model.modelId}` : null);
-        addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: res.streamId });
+        addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: newStreamId });
       }
     } catch (err) {
       addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: `Error: ${(err as Error).message}`, ts: Date.now() });
@@ -108,16 +272,6 @@ export function ChatPanel() {
     }
   };
 
-  const toggleVoice = async () => {
-    if (voiceState.listening) {
-      await api.stopListening();
-      setListening(false);
-    } else {
-      await api.startListening();
-      setListening(true);
-    }
-  };
-
   return (
     <div className="flex flex-col h-full w-full max-w-4xl mx-auto p-6">
       <div className="flex flex-col h-full">
@@ -144,10 +298,10 @@ export function ChatPanel() {
             </button>
             <button
               onClick={toggleVoice}
-              className={`p-2 rounded ${voiceState.listening ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'} transition`}
-              title="Voice"
+              className={`p-2 rounded ${isRecording ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'} transition`}
+              title={isRecording ? 'Stop voice (release to transcribe)' : 'Push-to-talk voice'}
             >
-              🎙️
+              {isRecording ? '⏹️' : '🎙️'}
             </button>
             <button
               onClick={() => clearChat()}
@@ -166,9 +320,23 @@ export function ChatPanel() {
           </div>
         </div>
 
+        {/* voice status */}
+        {isRecording || transcript ? (
+          <div className="mb-4 p-3 rounded bg-slate-800 border border-slate-700 text-sm">
+            {isRecording ? (
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+                <span className="text-red-400">Listening… {transcript}</span>
+              </div>
+            ) : transcript ? (
+              <span className="text-emerald-400">Transcribed: {transcript}</span>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* messages */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto hide-scrollbar space-y-4 pr-2 mb-4">
-          {messages.map((m) => (
+          {messages.map((m: any) => (
             <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
                 className={`max-w-[80%] rounded-lg p-3 break-words text-sm ${
@@ -203,9 +371,9 @@ export function ChatPanel() {
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask anything about your screen…"
             className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
-            disabled={isTyping}
+            disabled={isTyping || isRecording}
           />
-          <button type="submit" disabled={!input.trim() || isTyping} className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg font-medium transition">
+          <button type="submit" disabled={!input.trim() || isTyping || isRecording} className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg font-medium transition">
             Send
           </button>
         </form>
