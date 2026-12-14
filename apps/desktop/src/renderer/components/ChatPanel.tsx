@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import { arrayBufferToBase64, base64ToArrayBuffer } from '@/lib/base64';
 import { api } from '@/lib/api';
 import { ApprovalDialog } from './ApprovalDialog';
 import type { VoiceState } from '@copilot/shared';
@@ -151,7 +152,7 @@ export function ChatPanel() {
         streamRef.current = null;
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         const arrayBuffer = await audioBlob.arrayBuffer();
-        const base64 = Buffer.from(arrayBuffer).toString('base64');
+        const base64 = arrayBufferToBase64(arrayBuffer);
 
         setIsRecording(false);
         setVoiceState({ listening: false, transcript: 'Transcribing…' });

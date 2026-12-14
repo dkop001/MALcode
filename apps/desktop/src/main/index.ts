@@ -230,7 +230,7 @@ function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 900,
     height: 700,
-    show: false,
+    show: true,
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,
@@ -245,6 +245,12 @@ function createMainWindow() {
   mainWindow.once('ready-to-show', () => mainWindow?.show());
   mainWindow.on('closed', () => {
     mainWindow = null;
+  });
+  mainWindow.webContents.on('crashed', () => {
+    log.error('Main window renderer crashed');
+  });
+  mainWindow.webContents.on('did-fail-load', () => {
+    log.error('Main window failed to load');
   });
 }
 
@@ -272,6 +278,9 @@ function createBotWindow() {
   botWindow.setIgnoreMouseEvents(false);
   botWindow.on('closed', () => {
     botWindow = null;
+  });
+  botWindow.webContents.on('crashed', () => {
+    log.error('Bot window renderer crashed');
   });
 }
 
