@@ -64,10 +64,18 @@ export const useAppStore = create<AppState>()(
       setVoiceState: (s) => set({ voiceState: s }),
       setListening: (l) => set({ isListening: l }),
       setPendingApproval: (a) => set({ pendingApproval: a }),
-      resolveApproval: (approved) =>
+      resolveApproval: async (approved: boolean) => {
+        const current = pendingApproval;
+        if (!current) return;
+        try {
+          await api.resolveApproval(current.id, approved);
+        } catch (err) {
+          console.error('Failed to resolve approval:', err);
+        }
         set((state) => ({
           pendingApproval: state.pendingApproval ? { ...state.pendingApproval } : null,
-        })),
+        }));
+      },
       clearChat: () => set({ messages: [] }),
     }),
     { name: 'copilot-app-store', partialize: (s) => ({ settings: s.settings, isBotVisible: s.isBotVisible }) }

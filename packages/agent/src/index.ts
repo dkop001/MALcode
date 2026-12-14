@@ -10,6 +10,7 @@ export {
   screenDerived,
   type ToolRiskSpec,
 } from './policy';
+export type { CopilotState } from './graph';
 
 /**
  * Multi-agent orchestrator built on LangGraph.js.

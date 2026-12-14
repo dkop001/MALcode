@@ -234,6 +234,18 @@ export function ChatPanel() {
       if (res.error) {
         addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: res.error, ts: Date.now() });
         setTyping(false);
+      } else if (res.interrupt) {
+        // Approval required — set pending approval so ApprovalDialog shows
+        setPendingApproval({
+          id: res.pendingApproval.id,
+          tool: res.pendingApproval.tool,
+          args: res.pendingApproval.args,
+          reason: res.pendingApproval.reason,
+          screenshot: res.pendingApproval.screenshot,
+          targetNode: res.pendingApproval.targetNode,
+          ts: Date.now(),
+        });
+        setTyping(false);
       } else {
         activeStreamId.current = newStreamId;
         setStreamingModel(res.model ? `${res.model.kind}:${res.model.modelId}` : null);

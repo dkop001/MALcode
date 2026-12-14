@@ -28,6 +28,7 @@ import { loadSettings, saveSettings } from './settings';
 import { haltAgents, isHalted, requestApproval, resolveApproval as resolveApprovalFn } from './approvals';
 import { getDB } from './db';
 import { requiresApproval, toolRisk, screenDerived } from '@copilot/agent';
+import { CopilotGraph } from '@copilot/agent';
 import { sendVoiceState, getIsListening, setVoiceListening, whisperReady, whisperLoading, transcribeAudio } from './voice';
 
 const MOD = process.platform === 'darwin' ? 'Command' : 'Control';
@@ -66,6 +67,8 @@ let currentSettings: Settings = loadSettings();
 
 let screenAnalyst: ScreenAnalyst | null = null;
 let modelGateway: ModelGateway | null = null;
+let copilotGraph: CopilotGraph | null = null;
+const pendingThreads: Map<string, string> = new Map(); // approvalId -> threadId
 
 const SERVICE = 'copilot.desktop.agent';
 
@@ -174,6 +177,14 @@ async function initModelGateway(settings: Settings) {
   );
   modelGateway = gateway;
   log.info('Model gateway initialized (privacyMode=', settings.privacyMode, ')');
+}
+
+async function initCopilotGraph(settings: Settings) {
+  if (!modelGateway) {
+    await initModelGateway(settings);
+  }
+  copilotGraph = new CopilotGraph(modelGateway!);
+  log.info('CopilotGraph initialized');
 }
 
 async function resolveChatModel(settings: Settings): Promise<ResolvedModel> {
@@ -417,78 +428,92 @@ function registerIpc() {
     return NativeBridge.getAccessibilityTree(args?.windowId, args?.maxDepth);
   });
 
-  // Chat — M3: real text chat via ModelGateway (local GGUF or cloud VLM/LLM)
+  // Chat — M6: multi-agent routing via CopilotGraph
   ipcMain.handle(IPC_CHANNELS.CHAT_SEND, async (_event, args) => {
     log.info('chat send:', args.text, 'screenAttached:', args.screenAttached);
 
+    if (!copilotGraph) {
+      await initCopilotGraph(currentSettings);
+    }
+    const graph = copilotGraph!;
+
     const streamId = `stream_${Date.now()}`;
 
+    // Capture screen if screenAttached
+    let screenContext: CaptureResult | undefined;
     if (args.screenAttached) {
-      // Capture current screen
       const capture = NativeBridge.captureScreen(args.displayId);
-      if (!capture.png) {
-        return {
-          streamId,
-          error: 'Failed to capture screen',
-        };
+      if (capture.png) {
+        screenContext = capture;
       }
-
-      if (!screenAnalyst) {
-        return {
-          streamId,
-          error:
-            'No vision model configured. Add a GGUF + .mmproj to your local models dir, or set OPENAI_API_KEY for cloud vision.',
-        };
-      }
-
-      const answer = await screenAnalyst.askAboutScreen(capture.png, args.text);
-      return {
-        streamId,
-        text: answer,
-        screenRef: `capture_${Date.now()}`,
-      };
     }
 
-    // Non-screen chat — route through ModelGateway and stream deltas
-    let resolved: ResolvedModel;
+    // Run the multi-agent graph
+    let graphResult: any;
     try {
-      resolved = await resolveChatModel(currentSettings);
+      graphResult = await graph.run(args.text, {
+        screenContext,
+        threadId: `thread_${streamId}`,
+        onApproval: async (request) => {
+          // Send approval request to renderer
+          const mainWindow = BrowserWindow.getAllWindows().find(
+            (w) => !w.isDestroyed() && w.webContents,
+          );
+          if (mainWindow) {
+            mainWindow.webContents.send(IPC_CHANNELS.APPROVAL_REQUEST, {
+              id: request.id,
+              tool: request.tool,
+              args: request.args,
+              reason: request.reason,
+              screenshot: request.screenshot,
+              targetNode: request.targetNode,
+              ts: Date.now(),
+            });
+          }
+          // The interrupt will pause execution; renderer resolves via APPROVAL_RESOLVE
+          return new Promise<boolean>((resolve) => {
+            // We don't resolve here; the renderer sends APPROVAL_RESOLVE which calls graph.resume()
+            // This promise is never resolved directly — execution resumes via resume()
+            // eslint-disable-next-line no-empty
+          });
+        },
+      });
     } catch (err) {
-      const e = err as { code?: string; message?: string; hint?: string };
-      log.error('ModelGateway resolve failed:', e);
+      log.error('CopilotGraph run failed:', err);
       return {
         streamId,
-        error: e.hint || e.message || 'No model available for chat.',
+        error: (err as Error).message || 'Agent graph failed.',
       };
     }
 
-    // Start streaming in the background; renderer subscribes to CHAT_STREAM
+    // Check for interrupt (pending approval)
+    if (graphResult.interrupt) {
+      pendingThreads.set(graphResult.pendingApproval.id, `thread_${streamId}`);
+      return {
+        streamId,
+        interrupt: true,
+        pendingApproval: graphResult.pendingApproval,
+      };
+    }
+
+    // Stream messages back to renderer
     (async () => {
       try {
-        const messages = [
-          { role: 'system' as const, content: 'You are a helpful desktop copilot assistant.' },
-          { role: 'user' as const, content: args.text },
-        ];
-        for await (const chunk of resolved.model.stream(messages)) {
-          if (chunk.type === 'text-delta' && chunk.text) {
+        for (const msg of graphResult.messages ?? []) {
+          if (msg.role === 'assistant') {
             mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
               streamId,
               type: 'text-delta',
-              text: chunk.text,
+              text: msg.content,
             });
-          } else if (chunk.type === 'done') {
-            mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
-              streamId,
-              type: 'done',
-            });
-          } else if (chunk.type === 'error') {
-            mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
-              streamId,
-              type: 'error',
-              error: chunk.error,
-            });
+            // Small delay between messages for readability
+            await new Promise((r) => setTimeout(r, 50));
           }
         }
+        mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
+          streamId,
+          type: 'done',
+        });
       } catch (err) {
         log.error('Chat stream failed:', err);
         mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
@@ -501,7 +526,7 @@ function registerIpc() {
 
     return {
       streamId,
-      model: resolved.route,
+      model: 'multi-agent',
     };
   });
   ipcMain.handle(IPC_CHANNELS.CHAT_CLEAR, async () => {
@@ -659,6 +684,37 @@ function registerIpc() {
   // Approvals
   ipcMain.handle(IPC_CHANNELS.APPROVAL_RESOLVE, async (_event, args) => {
     resolveApprovalFn(args.id, args.approved);
+    const threadId = pendingThreads.get(args.id);
+    if (threadId && copilotGraph) {
+      try {
+        const result = await copilotGraph.resume(threadId, {
+          approved: args.approved,
+          reason: args.approved ? 'User approved' : 'User rejected',
+        });
+        // Stream resumed messages
+        const mainWindow = BrowserWindow.getAllWindows().find(
+          (w) => !w.isDestroyed() && w.webContents,
+        );
+        if (mainWindow) {
+          for (const msg of result.messages ?? []) {
+            if (msg.role === 'assistant') {
+              mainWindow.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
+                streamId: `resumed_${Date.now()}`,
+                type: 'text-delta',
+                text: msg.content,
+              });
+            }
+          }
+          mainWindow.webContents.send(IPC_CHANNELS.CHAT_STREAM, {
+            streamId: `resumed_${Date.now()}`,
+            type: 'done',
+          });
+        }
+      } catch (err) {
+        log.error('Graph resume failed:', err);
+      }
+      pendingThreads.delete(args.id);
+    }
     return undefined;
   });
 
@@ -769,6 +825,7 @@ app.whenReady().then(() => {
   registerHotkeys();
   void initScreenAnalyst(currentSettings);
   void initModelGateway(currentSettings);
+  void initCopilotGraph(currentSettings);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();

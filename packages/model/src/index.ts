@@ -20,6 +20,7 @@ export {
   CloudChatModel,
   LocalChatModel,
   ModelGateway,
+  type ChatModel,
   type ChatMessage,
   type ChatChunk,
   type ChatCapabilities,
