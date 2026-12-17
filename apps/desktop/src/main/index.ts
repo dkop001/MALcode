@@ -238,6 +238,7 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: true,
     },
   });
 
@@ -262,6 +263,18 @@ function createMainWindow() {
   });
   mainWindow.webContents.on('unresponsive', () => {
     log.warn('Main window renderer unresponsive');
+  });
+  // Forward renderer console to main for debugging
+  mainWindow.webContents.on('console-message', (_event, level, message, lineNumber, sourceId) => {
+    try {
+      const levelName = ['debug', 'log', 'info', 'warning', 'error'][level ?? 4] ?? 'log';
+      const fn = log[levelName as keyof typeof log];
+      if (typeof fn === 'function') {
+        fn(`[renderer:${lineNumber ?? 0}] ${message}`);
+      }
+    } catch {
+      // best effort
+    }
   });
 }
 

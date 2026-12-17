@@ -134,10 +134,10 @@ contextBridge.exposeInMainWorld('copilotApi', copilotApi);
 window.addEventListener('error', (event) => {
   try {
     ipcRenderer.send('renderer:error', {
-      message: event.message,
-      filename: event.filename,
-      lineno: event.lineno,
-      colno: event.colno,
+      message: event.message ?? 'Unknown error',
+      filename: event.filename ?? 'unknown',
+      lineno: event.lineno ?? 0,
+      colno: event.colno ?? 0,
     });
   } catch {
     // best effort
@@ -146,8 +146,10 @@ window.addEventListener('error', (event) => {
 
 window.addEventListener('unhandledrejection', (event) => {
   try {
+    const reason = event.reason;
+    const msg = reason?.message ?? reason?.toString?.() ?? String(reason ?? 'Unknown rejection');
     ipcRenderer.send('renderer:error', {
-      message: event.reason?.message ?? String(event.reason),
+      message: msg,
       filename: 'unknown',
       lineno: 0,
       colno: 0,
