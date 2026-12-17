@@ -237,7 +237,6 @@ function createMainWindow() {
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
       devTools: true,
     },
   });
@@ -294,12 +293,10 @@ function createBotWindow() {
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
     },
   });
 
-  botWindow.loadURL(getRendererUrl('bot'));
-  botWindow.setIgnoreMouseEvents(false);
+  botWindow.loadURL(getRendererUrl('bot'));  botWindow.setIgnoreMouseEvents(false);
   botWindow.on('closed', () => {
     botWindow = null;
   });
@@ -329,7 +326,6 @@ function createOverlayWindow(displayId?: number) {
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
     },
   });
 
