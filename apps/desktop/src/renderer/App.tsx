@@ -4,22 +4,18 @@ import { BotWidget } from './components/BotWidget';
 import { ChatPanel } from './components/ChatPanel';
 import { MarkupOverlay } from './components/MarkupOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 export default function App() {
   const { view, setOverlayOpen, overlayMode } = useAppStore();
   const [mounted, setMounted] = useState(false);
 
-  // Deep-link hash decides which chrome this window is:
-  //   #bot      -> bot widget window (renders only the floating icon)
-  //   #overlay  -> full-screen markup overlay
-  //   #main / ''-> main chat window (settings shown inline via view)
   useEffect(() => {
     setMounted(true);
     const hash = window.location.hash.replace('#', '') as 'bot' | 'overlay' | 'main' | '';
     if (hash === 'overlay') {
       setOverlayOpen(true, 'markup');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const hash = window.location.hash.replace('#', '');
@@ -31,9 +27,12 @@ export default function App() {
     return <MarkupOverlay />;
   }
 
-  // Main window: route by store view
-  if (view === 'settings') {
-    return <SettingsPanel />;
-  }
-  return <ChatPanel />;
+  return (
+    <ErrorBoundary fallback={<div className="flex flex-col items-center justify-center h-full p-4 text-slate-300 bg-slate-900">
+      <h2 className="text-lg font-medium mb-2">Copilot renderer error</h2>
+      <p className="text-sm text-slate-400 mb-4">Check the main process log for details.</p>
+    </div>}>
+      {view === 'settings' ? <SettingsPanel /> : <ChatPanel />}
+    </ErrorBoundary>
+  );
 }
