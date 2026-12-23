@@ -578,6 +578,8 @@ function registerIpc() {
     // Stream messages back to renderer
     (async () => {
       try {
+        // Yield so the invoke response with streamId reaches the renderer first.
+        await new Promise((r) => setTimeout(r, 0));
         for (const msg of graphResult.messages ?? []) {
           if (msg.role === 'assistant') {
             mainWindow?.webContents.send(IPC_CHANNELS.CHAT_STREAM, {

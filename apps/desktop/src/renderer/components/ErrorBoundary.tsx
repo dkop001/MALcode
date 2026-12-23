@@ -4,7 +4,6 @@
  */
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { ipcRenderer } from 'electron';
 
 interface Props {
   children: ReactNode;
@@ -24,9 +23,9 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   static getDerivedStateFromError(error: Error): State {
-    // Forward to main process log
+    // Forward to main process log via preload bridge (never import 'electron' in renderer)
     try {
-      ipcRenderer.send('renderer:error', {
+      window.copilotApi?.reportError?.({
         message: error.message ?? 'Unknown render error',
         filename: 'renderer',
         lineno: 0,
@@ -35,7 +34,7 @@ export class ErrorBoundary extends Component<Props, State> {
     } catch {
       // best effort
     }
-    return { hasError: true, error };
+    return { hasError: true, error, errorInfo: null };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {

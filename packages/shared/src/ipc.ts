@@ -147,7 +147,15 @@ export interface IpcInvokeMap {
 
   [IPC_CHANNELS.CHAT_SEND]: {
     args: { text: string; screenAttached?: boolean; role?: string; displayId?: number };
-    result: { streamId: string; text?: string; error?: string; screenRef?: string };
+    result: {
+      streamId: string;
+      text?: string;
+      error?: string;
+      screenRef?: string;
+      interrupt?: boolean;
+      pendingApproval?: ApprovalRequest;
+      model?: string | { kind: string; modelId: string };
+    };
   };
   [IPC_CHANNELS.CHAT_CLEAR]: { args: void; result: void };
 

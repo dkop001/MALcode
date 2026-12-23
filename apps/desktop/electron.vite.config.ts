@@ -1,4 +1,4 @@
-import { defineConfig } from 'electron-vite';
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import { join } from 'path';
 
@@ -27,12 +27,15 @@ export default defineConfig({
     },
   },
   preload: {
+    plugins: [externalizeDepsPlugin({ exclude: ['@copilot/shared'] })],
+    resolve: {
+      alias: {
+        '@copilot/shared': join(__dirname, '../../packages/shared/src'),
+      },
+    },
     build: {
       outDir: 'dist/preload',
       emptyOutDir: true,
-      rollupOptions: {
-        external: ['@copilot/shared'],
-      },
     },
   },
   renderer: {

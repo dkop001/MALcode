@@ -123,6 +123,16 @@ const copilotApi = {
 
   // Panic
   panicKill: () => invokeTyped(IPC_CHANNELS.PANIC_KILL, undefined),
+
+  // Renderer error reporting
+  reportError: (err: { message: string; filename?: string; lineno?: number; colno?: number }) => {
+    ipcRenderer.send('renderer:error', {
+      message: err.message,
+      filename: err.filename ?? 'renderer',
+      lineno: err.lineno ?? 0,
+      colno: err.colno ?? 0,
+    });
+  },
 };
 
 contextBridge.exposeInMainWorld('copilotApi', copilotApi);

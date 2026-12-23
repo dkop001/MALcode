@@ -94,6 +94,14 @@ export abstract class RealtimeSession {
   protected callbacks: RealtimeCallbacks;
   protected connected = false;
   protected modelSpeaking = false;
+
+  get isConnected(): boolean {
+    return this.connected;
+  }
+
+  get isModelSpeaking(): boolean {
+    return this.modelSpeaking;
+  }
   protected vad: ReturnType<typeof createSimpleVAD> | null = null;
   protected audioContext: AudioContext | null = null;
   protected outputGain: GainNode | null = null;
@@ -407,6 +415,7 @@ export class RealtimeVoice {
   private callbacks: RealtimeCallbacks;
   private config: RealtimeConfig | null = null;
   private vad: ReturnType<typeof createSimpleVAD> | null = null;
+  private _muted = false;
 
   constructor(callbacks: RealtimeCallbacks) {
     this.callbacks = callbacks;
@@ -420,7 +429,7 @@ export class RealtimeVoice {
     if (config.bargeIn) {
       this.vad = createSimpleVAD(
         () => {
-          if (this.session?.modelSpeaking) {
+          if (this.session?.isModelSpeaking) {
             this.session.stopModelAudio();
             this.callbacks.onEvent({ type: 'barge-in' });
           }
@@ -452,7 +461,12 @@ export class RealtimeVoice {
     this.callbacks.onEvent({ type: 'disconnected' });
   }
 
+  get muted(): boolean {
+    return this._muted;
+  }
+
   mute(muted: boolean) {
+    this._muted = muted;
     this.session?.mute(muted);
   }
 
@@ -463,7 +477,7 @@ export class RealtimeVoice {
   }
 
   get isConnected() {
-    return this.session?.connected ?? false;
+    return this.session?.isConnected ?? false;
   }
 
   get provider() {

@@ -41,12 +41,15 @@ export const ChatMessageSchema = z.object({
   ts: z.number(),
   agent: z.string().optional(),
   screenRef: z.string().optional(),
+  streamId: z.string().optional(),
 });
 
 export const ChatChunkSchema = z.object({
   streamId: z.string(),
-  type: z.enum(['text', 'tool_call', 'tool_result', 'done', 'error']),
+  type: z.enum(['text', 'text-delta', 'tool_call', 'tool_result', 'done', 'error']),
   delta: z.string().optional(),
+  text: z.string().optional(),
+  error: z.string().optional(),
   toolName: z.string().optional(),
   toolArgs: z.record(z.unknown()).optional(),
   ts: z.number(),

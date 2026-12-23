@@ -15,6 +15,7 @@ export function ChatPanel() {
     setStreamId,
     setTyping,
     pendingApproval,
+    setPendingApproval,
     resolveApproval,
     clearChat,
     voiceState,
@@ -98,8 +99,7 @@ export function ChatPanel() {
     if (kokoroLoadedRef.current || kokoroLoadingRef.current) return;
     kokoroLoadingRef.current = true;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const KokoroMod = require('kokoro-js');
+      const KokoroMod: any = await import('kokoro-js');
       const Kokoro = KokoroMod.default || KokoroMod;
       const kokoro = new Kokoro();
       await kokoro.loadVoice('bf_alphonse');
@@ -168,8 +168,7 @@ export function ChatPanel() {
             // Auto-send as chat message
             const userMsg = { id: `u_${Date.now()}`, role: 'user' as const, content: res.text, ts: Date.now() };
             addMessage(userMsg);
-            const newStreamId = `s_${Date.now()}`;
-            setStreamId(newStreamId);
+            setStreamId(null);
             setTyping(true);
             try {
               const chatRes = await api.sendMessage(res.text);
@@ -177,8 +176,10 @@ export function ChatPanel() {
                 addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: chatRes.error, ts: Date.now() });
                 setTyping(false);
               } else {
-                activeStreamId.current = newStreamId;
-                addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: newStreamId });
+                const resolvedStreamId = chatRes.streamId;
+                setStreamId(resolvedStreamId);
+                activeStreamId.current = resolvedStreamId;
+                addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: resolvedStreamId });
               }
             } catch (err) {
               addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: `Error: ${(err as Error).message}`, ts: Date.now() });
@@ -226,8 +227,7 @@ export function ChatPanel() {
     const userMsg = { id: `u_${Date.now()}`, role: 'user' as const, content: text, ts: Date.now() };
     addMessage(userMsg);
     setInput('');
-    const newStreamId = `s_${Date.now()}`;
-    setStreamId(newStreamId);
+    setStreamId(null);
     setTyping(true);
 
     try {
@@ -235,7 +235,7 @@ export function ChatPanel() {
       if (res.error) {
         addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: res.error, ts: Date.now() });
         setTyping(false);
-      } else if (res.interrupt) {
+      } else if (res.interrupt && res.pendingApproval) {
         // Approval required — set pending approval so ApprovalDialog shows
         setPendingApproval({
           id: res.pendingApproval.id,
@@ -248,15 +248,21 @@ export function ChatPanel() {
         });
         setTyping(false);
       } else {
-        activeStreamId.current = newStreamId;
-        setStreamingModel(res.model ? `${res.model.kind}:${res.model.modelId}` : null);
-        addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: newStreamId });
+        const resolvedStreamId = res.streamId;
+        setStreamId(resolvedStreamId);
+        activeStreamId.current = resolvedStreamId;
+        const modelLabel =
+          typeof res.model === 'string'
+            ? res.model
+            : res.model
+              ? `${res.model.kind}:${res.model.modelId}`
+              : null;
+        setStreamingModel(modelLabel);
+        addMessage({ id: `a_${Date.now()}`, role: 'assistant' as const, content: '', ts: Date.now(), streamId: resolvedStreamId });
       }
     } catch (err) {
       addMessage({ id: `e_${Date.now()}`, role: 'assistant', content: `Error: ${(err as Error).message}`, ts: Date.now() });
       setTyping(false);
-    } finally {
-      setTyping(true);
     }
   };
 
